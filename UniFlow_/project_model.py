@@ -24,6 +24,10 @@ class Project(Base):
             "status IN ('pending','revision_requested', 'accepted', 'rejected')",
             name="projects_status_check",
         ),
+        CheckConstraint(
+            "capacity IS NULL OR capacity BETWEEN 1 AND 50",
+            name="projects_capacity_check",
+        ),
         {"schema": "public"},
     )
     id: Mapped[int] = mapped_column(
@@ -40,6 +44,8 @@ class Project(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+    # Max students across all courses; None means no limit (sprint5.sql).
+    capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class ProjectFile(Base):
@@ -62,7 +68,13 @@ class ProjectFile(Base):
 
 class Course(Base):
     __tablename__ = "courses"
-    __table_args__ = {"schema": "public"}
+    __table_args__ = (
+        CheckConstraint(
+            "preference_slots BETWEEN 1 AND 10",
+            name="courses_preference_slots_check",
+        ),
+        {"schema": "public"},
+    )
 
     id: Mapped[int] = mapped_column(
         BigInteger, Identity(always=False), primary_key=True
@@ -78,6 +90,40 @@ class Course(Base):
     )
     preferences_open: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
+    )
+    # How many projects each student ranks in this course (sprint5.sql).
+    preference_slots: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("3")
+    )
+
+
+class ProjectLink(Base):
+    """Sponsor-supplied link on a project (sprint5.sql)."""
+
+    __tablename__ = "project_links"
+    __table_args__ = (
+        CheckConstraint(
+            "length(label) BETWEEN 1 AND 80", name="project_links_label_check"
+        ),
+        CheckConstraint(
+            "url ~* '^https?://' AND length(url) <= 2048",
+            name="project_links_url_check",
+        ),
+        {"schema": "public"},
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=False), primary_key=True
+    )
+    project_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("public.projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    position: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
     )
 
 
