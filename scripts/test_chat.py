@@ -172,7 +172,7 @@ class ChatStructureTests(unittest.TestCase):
         board = workspace[workspace.index("def workspace_board"):]
         self.assertIn("milestones_section()", board[: board.index("\ndef ")])
         tabs = (ROOT / "UniFlow_/states/workspace_tab_state.py").read_text()
-        self.assertIn('tab: str = "board"', tabs)
+        self.assertIn('tab: str = "chat"', tabs)
 
     def test_chat_state_cleared_on_sign_in_and_out(self):
         login = (ROOT / "UniFlow_/states/login_state.py").read_text()
