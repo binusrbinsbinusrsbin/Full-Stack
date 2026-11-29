@@ -1,12 +1,17 @@
 """
 Prof. Fletcher's project assignment script (min-cost flow).
 
-The algorithm is unchanged from the original. The only change is that student
-preferences are now read from a CSV file (exported from UniFlow) instead of
-being typed into the script.
+The algorithm is unchanged from the original. The only changes are that the
+inputs are read from CSV files exported from UniFlow instead of being typed
+into the script:
 
-Run:  python assign_students.py preferences.csv
-See README.md in this folder for the file format.
+- preferences.csv: one row per student, with as many choice_N columns as the
+  course's "preferences per student" setting.
+- capacities.csv (optional): seats each project has left for this course.
+  Without it, the sample capacities below are used.
+
+Run:  python assign_students.py preferences.csv [capacities.csv]
+See README.md in this folder for the file formats.
 """
 import csv
 import sys
@@ -17,18 +22,26 @@ G = nx.DiGraph()
 
 # ---------------------------------------------------------------------------
 # INPUT 1 of 2: student preferences, read from the CSV given on the command line
-# CSV columns: student, choice_1, choice_2, choice_3
+# CSV columns: student, choice_1, choice_2, ... choice_N (N = the course setting)
 # ---------------------------------------------------------------------------
 csv_path = sys.argv[1] if len(sys.argv) > 1 else 'sample_preferences.csv'
 prefs = {}
 with open(csv_path, newline='', encoding='utf-8') as f:
-    for row in csv.DictReader(f):
-        choices = [row['choice_1'], row['choice_2'], row['choice_3']]
+    reader = csv.DictReader(f)
+    choice_columns = sorted(
+        (c for c in reader.fieldnames or [] if c.startswith('choice_') and c[7:].isdigit()),
+        key=lambda c: int(c[7:]),
+    )
+    for row in reader:
+        choices = [row[c] for c in choice_columns]
         prefs[row['student']] = [c.strip() for c in choices if c and c.strip()]
 
 # ---------------------------------------------------------------------------
-# INPUT 2 of 2: project capacities (edit these for each run)
+# INPUT 2 of 2: project capacities
 # project name -> maximum number of students (0 = project closed)
+# Read from capacities.csv (columns: project, capacity) when given; UniFlow
+# exports it with the seats each project has left after other courses.
+# Otherwise the sample values below are used.
 # ---------------------------------------------------------------------------
 capacities = {
     'Project1': 3,
@@ -37,6 +50,12 @@ capacities = {
     'Project4': 3,
     'Project5': 0,
 }
+if len(sys.argv) > 2:
+    with open(sys.argv[2], newline='', encoding='utf-8') as f:
+        capacities = {
+            row['project']: int(row['capacity'])
+            for row in csv.DictReader(f)
+        }
 
 # ---------------------------------------------------------------------------
 # Algorithm (unchanged from the original script)

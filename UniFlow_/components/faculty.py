@@ -16,6 +16,7 @@ from UniFlow_.states.faculty_students_state import FacultyStudentsState
 from UniFlow_.components.course_detail import course_detail_content
 from UniFlow_.components.workspace_list import workspace_list_content
 from UniFlow_.states.workspace_list_state import WorkspaceListState
+from UniFlow_.components.project_capacity import project_capacity_panel
 
 
 FACULTY_NAV = [
@@ -245,6 +246,8 @@ def _project_details_content() -> rx.Component:
                     _attachments_content(),
                     rx.divider(),
                     review_panel(),
+                    rx.divider(),
+                    project_capacity_panel(),
                     spacing="4",
                     align="start",
                     width="100%",

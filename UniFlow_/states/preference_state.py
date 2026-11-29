@@ -8,9 +8,11 @@ from UniFlow_.courses_services import EnrolledStudent
 from UniFlow_.preference_services import (
     CoursePreferenceForm,
     StudentRanking,
+    TooManyRankedError,
     get_course_preference_status,
     get_student_preference_forms,
     save_student_preferences,
+    set_course_preference_slots,
     set_course_preferences_open,
 )
 from UniFlow_.states.role_guard import check_dashboard_access
@@ -20,6 +22,9 @@ class CoursePreferencesState(rx.State):
     """Faculty panel on /faculty/course/[id]: open/close + who hasn't submitted (#95)."""
 
     preferences_open: bool = False
+    preference_slots: int = 3
+    shared_projects: int = 0
+    rank_labels: list[str] = []
     enrolled: int = 0
     submitted: int = 0
     missing: list[EnrolledStudent] = []
@@ -27,10 +32,20 @@ class CoursePreferencesState(rx.State):
     loaded: bool = False
     busy: bool = False
     error: str = ""
+    # Item 3: lowering the slots below what students already ranked needs a
+    # confirmation; these hold the pending change and its warning.
+    pending_slots: int = 0
+    pending_warning: str = ""
+    slots_message: str = ""
     _course_id: str = ""
 
     def _reset_panel(self):
         self.preferences_open = False
+        self.preference_slots = 3
+        self.shared_projects = 0
+        self.rank_labels = []
+        self.pending_slots = 0
+        self.pending_warning = ""
         self.enrolled = 0
         self.submitted = 0
         self.missing = []
@@ -45,6 +60,8 @@ class CoursePreferencesState(rx.State):
             self._reset_panel()
             self.busy = True
             course_id = str(self.router.page.params.get("id", ""))
+            if course_id != self._course_id:
+                self.slots_message = ""
             self._course_id = course_id
         account, redirect_to = await check_dashboard_access(
             self, "faculty", background=True
@@ -72,6 +89,9 @@ class CoursePreferencesState(rx.State):
             self.error = error
             if status is not None:
                 self.preferences_open = status["preferences_open"]
+                self.preference_slots = status["preference_slots"]
+                self.shared_projects = status["shared_projects"]
+                self.rank_labels = status["rank_labels"]
                 self.enrolled = status["enrolled"]
                 self.submitted = status["submitted"]
                 self.missing = status["missing"]
@@ -112,6 +132,84 @@ class CoursePreferencesState(rx.State):
             self.busy = False
             self.error = error
         if not error:
+            yield CoursePreferencesState.load_panel
+
+
+    @rx.event
+    def cancel_slots_change(self):
+        self.pending_slots = 0
+        self.pending_warning = ""
+
+    @rx.event(background=True)
+    async def change_slots(self, value: str):
+        """Item 3: faculty changes how many projects students rank."""
+        try:
+            slots = int(str(value).strip())
+        except ValueError:
+            return
+        async for event in self._save_slots(slots, drop_extra=False):
+            yield event
+
+    @rx.event(background=True)
+    async def confirm_slots_change(self):
+        async with self:
+            slots = self.pending_slots
+        if slots:
+            async for event in self._save_slots(slots, drop_extra=True):
+                yield event
+
+    async def _save_slots(self, slots: int, *, drop_extra: bool):
+        async with self:
+            if self.busy or not self.loaded or self.preferences_open:
+                return
+            if slots == self.preference_slots and not drop_extra:
+                return
+            self.busy = True
+            self.error = ""
+            self.slots_message = ""
+            course_id = self._course_id
+        account, redirect_to = await check_dashboard_access(
+            self, "faculty", background=True
+        )
+        if account is None:
+            async with self:
+                self._reset_panel()
+            yield rx.redirect(redirect_to or "/")
+            return
+        error = ""
+        warning = ""
+        removed = 0
+        try:
+            removed = await asyncio.to_thread(
+                set_course_preference_slots,
+                int(account.id),
+                course_id,
+                slots,
+                drop_extra=drop_extra,
+            )
+        except TooManyRankedError as e:
+            warning = str(e)
+        except PermissionError as e:
+            logging.exception(f"Error: {e}")
+            error = "You can't change preferences for this course."
+        except ValueError as e:
+            error = str(e)
+        except Exception as e:
+            logging.exception(f"Error: {e}")
+            error = "The change could not be saved. Please try again."
+        async with self:
+            if course_id != self._course_id:
+                return
+            self.busy = False
+            self.error = error
+            self.pending_slots = slots if warning else 0
+            self.pending_warning = warning
+            if not error and not warning:
+                self.slots_message = (
+                    f"Students now rank {slots} project{'s' if slots != 1 else ''}."
+                    + (f" Removed extra choices for {removed} student(s)." if removed else "")
+                )
+        if not error and not warning:
             yield CoursePreferencesState.load_panel
 
 

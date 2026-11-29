@@ -36,15 +36,27 @@ class TestSprint4Assignments(unittest.TestCase):
         access.start()
         self.addCleanup(access.stop)
 
-    def test_csv_export_format(self):
-        self.session.execute.return_value.mappings.return_value.all.return_value = [
-            {
-                "student": "student@example.com",
-                "choice_1": "Project A",
-                "choice_2": "Project B",
-                "choice_3": "Project C",
-            }
+    def _export_rows(self, slots, rows):
+        """Mock the export's two queries: the course's slot count, then
+        one (student, rank, title) row per ranked project."""
+        slots_result = MagicMock()
+        slots_result.scalar_one.return_value = slots
+        rows_result = MagicMock()
+        rows_result.all.return_value = [
+            SimpleNamespace(student=student, rank=rank, title=title)
+            for student, rank, title in rows
         ]
+        self.session.execute.side_effect = [slots_result, rows_result]
+
+    def test_csv_export_format(self):
+        self._export_rows(
+            3,
+            [
+                ("student@example.com", 1, "Project A"),
+                ("student@example.com", 2, "Project B"),
+                ("student@example.com", 3, "Project C"),
+            ],
+        )
 
         result = export_course_preferences_csv(1, 10)
         rows = list(csv.reader(io.StringIO(result)))
@@ -63,6 +75,25 @@ class TestSprint4Assignments(unittest.TestCase):
             ],
             rows[1],
         )
+
+    def test_csv_export_follows_course_slots(self):
+        self._export_rows(
+            5,
+            [
+                ("a@example.com", 1, "P1"),
+                ("a@example.com", 2, "P2"),
+                ("b@example.com", 1, "P3"),
+            ],
+        )
+
+        rows = list(csv.reader(io.StringIO(export_course_preferences_csv(1, 10))))
+
+        self.assertEqual(
+            ["student", "choice_1", "choice_2", "choice_3", "choice_4", "choice_5"],
+            rows[0],
+        )
+        self.assertEqual(["a@example.com", "P1", "P2", "", "", ""], rows[1])
+        self.assertEqual(["b@example.com", "P3", "", "", "", ""], rows[2])
 
     def test_invalid_import_row_rejected(self):
         self.session.execute.return_value.all.return_value = []
@@ -112,7 +143,12 @@ class TestSprint4Assignments(unittest.TestCase):
         snapshot = MagicMock()
         snapshot.all.return_value = []
 
+        # Saving first locks the course's projects (capacity, item 4).
+        project_lock = MagicMock()
+        project_lock.all.return_value = []
+
         self.session.execute.side_effect = [
+            project_lock,
             users,
             enrollments,
             projects,
@@ -129,17 +165,17 @@ class TestSprint4Assignments(unittest.TestCase):
             result["skipped"][0]["reason"],
         )
 
-        self.assertEqual(4, self.session.execute.call_count)
+        self.assertEqual(5, self.session.execute.call_count)
 
     def test_export_compatible_with_assignment_script(self):
-        self.session.execute.return_value.mappings.return_value.all.return_value = [
-            {
-                "student": "student@example.com",
-                "choice_1": "Project1",
-                "choice_2": "Project2",
-                "choice_3": "Project3",
-            }
-        ]
+        self._export_rows(
+            3,
+            [
+                ("student@example.com", 1, "Project1"),
+                ("student@example.com", 2, "Project2"),
+                ("student@example.com", 3, "Project3"),
+            ],
+        )
 
         result = export_course_preferences_csv(1, 10)
 

@@ -47,6 +47,7 @@ class TestSprint4Preferences(unittest.TestCase):
 
         course = MagicMock()
         course.preferences_open = True
+        course.preference_slots = 3
         session.execute.return_value.first.return_value = course
 
         session.execute.return_value.all.return_value = [
@@ -80,6 +81,7 @@ class TestSprint4Preferences(unittest.TestCase):
 
         course = MagicMock()
         course.preferences_open = True
+        course.preference_slots = 3
 
         course_result = MagicMock()
         course_result.first.return_value = course
