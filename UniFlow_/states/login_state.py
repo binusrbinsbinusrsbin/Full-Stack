@@ -3,9 +3,28 @@ import reflex as rx
 import asyncio
 from typing import Any
 
+from sqlalchemy.exc import OperationalError
+
 from UniFlow_.user_services import get_user_by_email, verify_password
 
 import logging
+
+
+_LOOKUP_TIMEOUT_SECONDS = 12
+
+
+async def _lookup_user(email: str):
+    """Look up a user with a time limit, retrying once on a stalled or dropped connection."""
+    for attempt in range(2):
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(get_user_by_email, email),
+                timeout=_LOOKUP_TIMEOUT_SECONDS,
+            )
+        except (asyncio.TimeoutError, OperationalError):
+            if attempt == 1:
+                raise
+            logging.warning("User lookup stalled or lost its connection; retrying once")
 
 
 DASHBOARD_ROUTES = {
@@ -60,6 +79,8 @@ class LoginState(rx.State):
 
     @rx.event
     def redirect_signed_in_user(self):
+        # A tab left on "Signing in…" after a server restart recovers on reload.
+        self.loading = False
         if self.signed_in:
             if self._session_user_id > 0 and self.role in DASHBOARD_ROUTES:
                 if self.must_change_password:
@@ -91,7 +112,7 @@ class LoginState(rx.State):
             if not self.email or not isinstance(password, str) or not password:
                 self.message = "Invalid email or password"
                 return
-            user = await asyncio.to_thread(get_user_by_email, self.email)
+            user = await _lookup_user(self.email)
             if user is None:
                 self.message = "Invalid email or password"
                 return

@@ -52,8 +52,18 @@ def _get_engine() -> Engine:
             drivername="postgresql+psycopg"
         ),
         pool_pre_ping=True,
+        # Drop pooled connections before idle networks silently cut them.
+        pool_recycle=300,
         hide_parameters=True,
         isolation_level="READ COMMITTED",
+        # Fail fast on a stalled connect and detect dead sockets via TCP keepalives.
+        connect_args={
+            "connect_timeout": 10,
+            "keepalives": 1,
+            "keepalives_idle": 60,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
+        },
     )
 
 
