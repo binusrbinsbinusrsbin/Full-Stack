@@ -360,16 +360,27 @@ def workspace_board() -> rx.Component:
     )
 
 
-_TAB = "inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246D67]"
-_TAB_ACTIVE = _TAB + " border-[#246D67] text-[#1C5752]"
-_TAB_IDLE = _TAB + " border-transparent text-[#667078] hover:text-[#172B3D]"
+# Board / Chat switcher: two large, equal-width buttons so the chat is easy to
+# find. Same ARIA tab pattern as before (role="tab", aria-selected, ids).
+_TAB = "flex min-w-0 flex-1 items-center justify-center gap-3 rounded-xl px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#246D67] sm:px-5 sm:py-4"
+_TAB_ACTIVE = _TAB + " bg-[#246D67] text-white shadow-sm"
+_TAB_IDLE = _TAB + " bg-white text-[#246D67] ring-1 ring-inset ring-[#BFCFC9] hover:bg-[#F0F6F3]"
+_TAB_HINT_ACTIVE = "block truncate text-xs font-normal text-[#D6EBE7]"
+_TAB_HINT_IDLE = "block truncate text-xs font-normal text-[#667078]"
 
 
-def workspace_tab(tab: str, label: str, icon: str) -> rx.Component:
+def workspace_tab(tab: str, label: str, icon: str, hint: str) -> rx.Component:
     selected = WorkspaceTabState.tab == tab
     return rx.el.button(
-        rx.icon(icon, class_name="h-4 w-4"),
-        label,
+        rx.icon(icon, class_name="h-6 w-6 shrink-0"),
+        rx.el.span(
+            rx.el.span(label, class_name="block text-base font-semibold sm:text-lg"),
+            rx.el.span(
+                hint,
+                class_name=rx.cond(selected, _TAB_HINT_ACTIVE, _TAB_HINT_IDLE),
+            ),
+            class_name="min-w-0",
+        ),
         type="button",
         id=f"workspace-tab-{tab}",
         role="tab",
@@ -382,11 +393,11 @@ def workspace_tab(tab: str, label: str, icon: str) -> rx.Component:
 
 def workspace_tabs() -> rx.Component:
     return rx.el.div(
-        workspace_tab("board", "Board", "kanban"),
-        workspace_tab("chat", "Chat", "messages-square"),
+        workspace_tab("chat", "Chat", "messages-square", "Team messages"),
+        workspace_tab("board", "Board", "kanban", "Tickets and milestones"),
         role="tablist",
         aria_label="Workspace sections",
-        class_name="mb-6 flex gap-2 border-b border-[#E2E4DC]",
+        class_name="mb-6 flex gap-2 rounded-2xl border border-[#E2E4DC] bg-[#F7F6EF] p-2",
     )
 
 
