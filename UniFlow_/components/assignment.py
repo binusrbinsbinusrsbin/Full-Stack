@@ -229,7 +229,7 @@ def assignment_section() -> rx.Component:
             class_name="text-xl font-semibold text-[#172B3D]",
         ),
         rx.el.p(
-            "Export enrolled students’ submitted preferences as a CSV with their email and up to three project choices.",
+            "Export enrolled students’ submitted preferences (their email and ranked projects), and the seats each project has left for this course. Both CSVs go to the assignment script.",
             class_name="mt-2 text-sm text-[#667078]",
         ),
         rx.el.div(
@@ -237,11 +237,20 @@ def assignment_section() -> rx.Component:
                 rx.icon("download", class_name="h-4 w-4"),
                 rx.cond(
                     AssignmentState.export_busy,
-                    "Exporting preferences…",
+                    "Exporting…",
                     "Export preferences",
                 ),
                 type="button",
                 on_click=AssignmentState.export_preferences,
+                disabled=AssignmentState.busy
+                | AssignmentState.replacement_open,
+                class_name="inline-flex w-fit items-center justify-center gap-2 rounded-lg border border-[#BFCFC9] bg-white px-4 py-2.5 text-sm font-semibold text-[#246D67] hover:bg-[#F0F6F3] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#246D67]",
+            ),
+            rx.el.button(
+                rx.icon("download", class_name="h-4 w-4"),
+                "Export capacities",
+                type="button",
+                on_click=AssignmentState.export_capacities,
                 disabled=AssignmentState.busy
                 | AssignmentState.replacement_open,
                 class_name="inline-flex w-fit items-center justify-center gap-2 rounded-lg border border-[#BFCFC9] bg-white px-4 py-2.5 text-sm font-semibold text-[#246D67] hover:bg-[#F0F6F3] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#246D67]",
@@ -251,7 +260,7 @@ def assignment_section() -> rx.Component:
         rx.cond(
             AssignmentState.export_busy,
             rx.el.p(
-                "Preparing preferences export…",
+                "Preparing export…",
                 role="status",
                 class_name="mt-3 animate-pulse text-sm text-[#246D67]",
             ),

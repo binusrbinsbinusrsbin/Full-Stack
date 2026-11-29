@@ -3,6 +3,8 @@ import reflex as rx
 from UniFlow_.components.student import _page
 from UniFlow_.courses_services import EnrolledStudent
 from UniFlow_.preference_services import (
+    MAX_PREFERENCE_SLOTS,
+    MIN_PREFERENCE_SLOTS,
     CoursePreferenceForm,
     StudentRanking,
     PreferenceSlot,
@@ -45,9 +47,7 @@ def _ranking_row(row: StudentRanking) -> rx.Component:
             rx.el.p(row["email"], class_name="break-all text-xs text-[#667078]"),
             class_name="px-4 py-3 text-sm",
         ),
-        _choice_cell(row["choice_1"]),
-        _choice_cell(row["choice_2"]),
-        _choice_cell(row["choice_3"]),
+        rx.foreach(row["choices"], _choice_cell),
         key=row["id"],
         class_name="border-t border-[#E2E4DC] bg-white even:bg-[#F7F6EF]",
     )
@@ -64,9 +64,12 @@ def _rankings_table() -> rx.Component:
                 rx.el.thead(
                     rx.el.tr(
                         rx.el.th("Student", scope="col", class_name="px-4 py-3 text-left"),
-                        rx.el.th("1st choice", scope="col", class_name="px-4 py-3 text-left"),
-                        rx.el.th("2nd choice", scope="col", class_name="px-4 py-3 text-left"),
-                        rx.el.th("3rd choice", scope="col", class_name="px-4 py-3 text-left"),
+                        rx.foreach(
+                            CoursePreferencesState.rank_labels,
+                            lambda label: rx.el.th(
+                                label, scope="col", class_name="px-4 py-3 text-left"
+                            ),
+                        ),
                     ),
                     class_name="bg-[#F7F6EF] text-xs font-semibold text-[#4A5560]",
                 ),
@@ -75,6 +78,83 @@ def _rankings_table() -> rx.Component:
             ),
             class_name="mt-2 w-full overflow-x-auto rounded-xl border border-[#E2E4DC]",
         ),
+    )
+
+
+def _slots_setting() -> rx.Component:
+    """Item 3: how many projects each student ranks in this course."""
+    s = CoursePreferencesState
+    return rx.el.div(
+        rx.el.label(
+            rx.el.span(
+                "Preferences per student",
+                class_name="block text-sm font-semibold text-[#172B3D]",
+            ),
+            rx.el.select(
+                *[
+                    rx.el.option(str(n), value=str(n))
+                    for n in range(MIN_PREFERENCE_SLOTS, MAX_PREFERENCE_SLOTS + 1)
+                ],
+                value=s.preference_slots.to(str),
+                on_change=s.change_slots,
+                disabled=s.busy | s.preferences_open | (s.loaded == False),
+                class_name="mt-1 w-24 rounded-lg border border-[#BFCFC9] bg-white px-3 py-2 text-sm text-[#172B3D] focus-visible:outline-2 focus-visible:outline-[#246D67] disabled:cursor-not-allowed disabled:bg-[#F7F6EF]",
+            ),
+            class_name="block",
+        ),
+        rx.el.p(
+            rx.cond(
+                s.preferences_open,
+                "Close preferences to change this.",
+                "How many projects each student ranks. Students never rank more projects than are shared with the course.",
+            ),
+            class_name="mt-1 text-xs text-[#667078]",
+        ),
+        rx.cond(
+            s.loaded & (s.preference_slots > s.shared_projects),
+            rx.el.p(
+                rx.cond(
+                    s.shared_projects == 0,
+                    "No projects are shared with this course yet.",
+                    f"Only {s.shared_projects} project(s) are shared, so students will rank {s.shared_projects}.",
+                ),
+                class_name="mt-1 text-xs font-medium text-[#8A5A14]",
+            ),
+        ),
+        rx.cond(
+            s.pending_warning != "",
+            rx.el.div(
+                rx.el.p(s.pending_warning, class_name="text-sm text-[#8A5A14]"),
+                rx.el.div(
+                    rx.el.button(
+                        "Remove extra choices",
+                        type="button",
+                        on_click=s.confirm_slots_change,
+                        disabled=s.busy,
+                        class_name=_BUTTON,
+                    ),
+                    rx.el.button(
+                        "Cancel",
+                        type="button",
+                        on_click=s.cancel_slots_change,
+                        disabled=s.busy,
+                        class_name=_OUTLINE,
+                    ),
+                    class_name="mt-3 flex flex-wrap gap-2",
+                ),
+                role="alert",
+                class_name="mt-3 rounded-lg border border-[#F2D9B3] bg-[#FDF7EC] p-4",
+            ),
+        ),
+        rx.cond(
+            s.slots_message != "",
+            rx.el.p(
+                s.slots_message,
+                role="status",
+                class_name="mt-2 text-sm text-[#246D67]",
+            ),
+        ),
+        class_name="mt-5",
     )
 
 
@@ -110,6 +190,7 @@ def course_preferences_panel() -> rx.Component:
             s.error != "",
             rx.el.p(s.error, role="alert", class_name="mt-4 text-sm text-red-700"),
         ),
+        _slots_setting(),
         rx.cond(
             s.loaded,
             rx.el.div(
@@ -147,7 +228,7 @@ def course_preferences_panel() -> rx.Component:
 
 
 def _option(project: ProjectOption) -> rx.Component:
-    return rx.el.option(project["title"], value=project["id"])
+    return rx.el.option(project["label"], value=project["id"])
 
 
 def _slot_select(form: CoursePreferenceForm, slot: PreferenceSlot) -> rx.Component:

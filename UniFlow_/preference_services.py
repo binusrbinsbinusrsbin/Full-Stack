@@ -13,8 +13,21 @@ from UniFlow_.courses_services import (
 )
 from UniFlow_.user_services import _get_engine, _transaction, _validate_user_id
 
-# How many projects each student ranks per course (1st, 2nd, 3rd choice).
-PREFERENCE_SLOTS = 3
+# How many projects each student ranks is set per course by its faculty
+# (courses.preference_slots, db/migrations/sprint5.sql). Students never rank
+# more projects than are shared with the course.
+MIN_PREFERENCE_SLOTS = 1
+MAX_PREFERENCE_SLOTS = 10
+DEFAULT_PREFERENCE_SLOTS = 3
+
+
+def rank_label(rank: int) -> str:
+    """1 -> "1st choice", 2 -> "2nd choice", 11 -> "11th choice"."""
+    if 10 <= rank % 100 <= 20:
+        suffix = "th"
+    else:
+        suffix = {1: "st", 2: "nd", 3: "rd"}.get(rank % 10, "th")
+    return f"{rank}{suffix} choice"
 
 
 # ---------------------------------------------------------------- faculty --
@@ -24,13 +37,14 @@ class StudentRanking(TypedDict):
     id: int
     full_name: str
     email: str
-    choice_1: str
-    choice_2: str
-    choice_3: str
+    choices: list[str]  # one entry per slot, "" when not ranked
 
 
 class CoursePreferenceStatus(TypedDict):
     preferences_open: bool
+    preference_slots: int  # the faculty setting
+    shared_projects: int  # accepted projects shared with the course
+    rank_labels: list[str]  # table headers, one per slot
     enrolled: int
     submitted: int
     missing: list[EnrolledStudent]
@@ -45,10 +59,18 @@ def get_course_preference_status(
     course_id = parse_course_id(course_id)
     with _transaction() as session:
         _owned_course(session, faculty_id, course_id)
-        is_open = session.execute(
-            text("SELECT preferences_open FROM public.courses WHERE id = :course_id"),
+        course = session.execute(
+            text(
+                "SELECT preferences_open, preference_slots FROM public.courses "
+                "WHERE id = :course_id"
+            ),
             {"course_id": course_id},
-        ).scalar_one()
+        ).one()
+        is_open = bool(course.preferences_open)
+        slots = int(course.preference_slots)
+        shared_projects = len(
+            session.execute(text(_VISIBLE_IN_COURSE), {"course_id": course_id}).all()
+        )
         rows = session.execute(
             text("""
                 SELECT u.id, u.full_name, u.email,
@@ -84,13 +106,11 @@ def get_course_preference_status(
                 id=int(r.id),
                 full_name=str(r.full_name),
                 email=str(r.email),
-                choice_1="",
-                choice_2="",
-                choice_3="",
+                choices=[""] * slots,
             ),
         )
-        if 1 <= int(r.rank) <= PREFERENCE_SLOTS:
-            row[f"choice_{int(r.rank)}"] = str(r.title)
+        if 1 <= int(r.rank) <= slots:
+            row["choices"][int(r.rank) - 1] = str(r.title)
     missing = [
         EnrolledStudent(id=int(r.id), full_name=str(r.full_name), email=str(r.email))
         for r in rows
@@ -98,6 +118,9 @@ def get_course_preference_status(
     ]
     return CoursePreferenceStatus(
         preferences_open=bool(is_open),
+        preference_slots=slots,
+        shared_projects=shared_projects,
+        rank_labels=[rank_label(rank) for rank in range(1, slots + 1)],
         enrolled=len(rows),
         submitted=len(rows) - len(missing),
         missing=missing,
@@ -124,12 +147,89 @@ def set_course_preferences_open(
         )
 
 
+class TooManyRankedError(ValueError):
+    """Lowering the slots would cut off choices students already made."""
+
+    def __init__(self, affected: int, slots: int):
+        self.affected = affected
+        super().__init__(
+            f"{affected} student(s) already ranked more than {slots} "
+            f"project{'s' if slots != 1 else ''}. Confirm to remove their extra choices."
+        )
+
+
+def set_course_preference_slots(
+    faculty_id: int,
+    course_id: str | int,
+    slots: int,
+    *,
+    drop_extra: bool = False,
+) -> int:
+    """Set how many projects students rank in one of the faculty's courses.
+
+    Only while preferences are closed, so a student never sees the form change
+    size mid-submission. If students already ranked more projects than the new
+    number, raises TooManyRankedError unless drop_extra is True, in which case
+    their extra (lowest) choices are deleted. Returns how many students lost
+    choices.
+    """
+    _validate_user_id(faculty_id)
+    course_id = parse_course_id(course_id)
+    if (
+        isinstance(slots, bool)
+        or not isinstance(slots, int)
+        or not MIN_PREFERENCE_SLOTS <= slots <= MAX_PREFERENCE_SLOTS
+    ):
+        raise ValueError(
+            f"Choose between {MIN_PREFERENCE_SLOTS} and "
+            f"{MAX_PREFERENCE_SLOTS} preferences."
+        )
+    with _transaction() as session:
+        _owned_course(session, faculty_id, course_id)  # locks the course row
+        is_open = session.execute(
+            text("SELECT preferences_open FROM public.courses WHERE id = :course_id"),
+            {"course_id": course_id},
+        ).scalar_one()
+        if is_open:
+            raise ValueError(
+                "Close preferences before changing how many projects students rank."
+            )
+        affected = int(
+            session.execute(
+                text(
+                    "SELECT count(DISTINCT student) FROM public.student_preference "
+                    "WHERE course = :course_id AND rank > :slots"
+                ),
+                {"course_id": course_id, "slots": slots},
+            ).scalar_one()
+        )
+        if affected and not drop_extra:
+            raise TooManyRankedError(affected, slots)
+        if affected:
+            session.execute(
+                text(
+                    "DELETE FROM public.student_preference "
+                    "WHERE course = :course_id AND rank > :slots"
+                ),
+                {"course_id": course_id, "slots": slots},
+            )
+        session.execute(
+            text(
+                "UPDATE public.courses SET preference_slots = :slots "
+                "WHERE id = :course_id"
+            ),
+            {"slots": slots, "course_id": course_id},
+        )
+        return affected
+
+
 # ---------------------------------------------------------------- student --
 
 
 class ProjectOption(TypedDict):
     id: str
     title: str
+    label: str  # what the dropdown shows: the title, plus "(full)" when full
 
 
 class PreferenceSlot(TypedDict):
@@ -149,8 +249,6 @@ class CoursePreferenceForm(TypedDict):
     submitted: bool
 
 
-_RANK_LABELS = {1: "1st choice", 2: "2nd choice", 3: "3rd choice"}
-
 
 def _require_active_student(connection, student_id: int) -> None:
     student = connection.execute(
@@ -165,8 +263,14 @@ def _require_active_student(connection, student_id: int) -> None:
         raise PermissionError("Only active students can rank projects.")
 
 
+# is_full: capacity counts students from every course (one team per project).
+# Students may still rank a full project; capacity is enforced at assignment.
 _VISIBLE_IN_COURSE = """
-    SELECT p.id, p.title
+    SELECT p.id, p.title,
+           (p.capacity IS NOT NULL AND (
+               SELECT count(*) FROM public.project_assignment pa
+               WHERE pa.project = p.id
+           ) >= p.capacity) AS is_full
     FROM public.projects p
     WHERE p.status = 'accepted'
       AND EXISTS (
@@ -185,7 +289,8 @@ def get_student_preference_forms(student_id: int) -> list[CoursePreferenceForm]:
             _require_active_student(connection, student_id)
             courses = connection.execute(
                 text("""
-                    SELECT c.id, c.code, c.name, c.term, c.preferences_open
+                    SELECT c.id, c.code, c.name, c.term, c.preferences_open,
+                           c.preference_slots
                     FROM public.course_enrollments e
                     JOIN public.courses c ON c.id = e.course_id
                     WHERE e.student_id = :student_id
@@ -209,7 +314,7 @@ def get_student_preference_forms(student_id: int) -> list[CoursePreferenceForm]:
                     ).all()
                 }
                 titles = {str(p.id): str(p.title) for p in projects}
-                slot_count = min(PREFERENCE_SLOTS, len(projects))
+                slot_count = min(int(course.preference_slots), len(projects))
                 forms.append(
                     CoursePreferenceForm(
                         course_id=str(course.id),
@@ -217,13 +322,17 @@ def get_student_preference_forms(student_id: int) -> list[CoursePreferenceForm]:
                         preferences_open=bool(course.preferences_open),
                         slot_count=slot_count,
                         options=[
-                            ProjectOption(id=str(p.id), title=str(p.title))
+                            ProjectOption(
+                                id=str(p.id),
+                                title=str(p.title),
+                                label=f"{p.title} (full)" if p.is_full else str(p.title),
+                            )
                             for p in projects
                         ],
                         slots=[
                             PreferenceSlot(
                                 rank=rank,
-                                label=_RANK_LABELS[rank],
+                                label=rank_label(rank),
                                 selected=saved.get(rank, ""),
                                 selected_title=titles.get(saved.get(rank, ""), ""),
                             )
@@ -264,7 +373,7 @@ def save_student_preferences(
             _require_active_student(session, student_id)
             course = session.execute(
                 text(
-                    "SELECT c.preferences_open FROM public.courses c "
+                    "SELECT c.preferences_open, c.preference_slots FROM public.courses c "
                     "JOIN public.course_enrollments e ON e.course_id = c.id "
                     "AND e.student_id = :student_id "
                     "WHERE c.id = :course_id FOR SHARE OF c"
@@ -281,9 +390,17 @@ def save_student_preferences(
                     text(_VISIBLE_IN_COURSE), {"course_id": course_id}
                 ).all()
             }
-            expected = min(PREFERENCE_SLOTS, len(visible))
+            expected = min(int(course.preference_slots), len(visible))
+            if expected == 0:
+                raise ValueError("No projects have been shared with this course yet.")
             if len(project_ids) != expected:
-                raise ValueError("Choose a project for every rank.")
+                # The form sends one choice per slot it showed, so a mismatch
+                # means projects were shared/unshared (or the setting changed)
+                # while the form was open.
+                raise ValueError(
+                    "The list of projects changed. Reload the page and "
+                    "choose a project for every rank."
+                )
             if not set(project_ids) <= visible:
                 raise ValueError("One of the chosen projects is not available.")
             session.execute(

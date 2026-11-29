@@ -17,6 +17,7 @@ from UniFlow_.course_assignment_services import (
 )
 
 from UniFlow_.course_assignment_services import (
+    export_course_capacities_csv,
     export_course_preferences_csv,
     get_assignment_course_context,
 )
@@ -90,7 +91,7 @@ class AssignmentState(rx.State):
             and not account.must_change_password
         )
 
-    def _filename(self, code: str, term: str) -> str:
+    def _filename(self, code: str, term: str, prefix: str = "preferences") -> str:
         parts: list[str] = []
         for value in (code, term):
             safe = "".join(
@@ -102,10 +103,25 @@ class AssignmentState(rx.State):
             safe = re.sub(r'[\\/<>:"|?*]', "_", safe)
             safe = safe.replace("..", "_").strip(" ._")[:80] or "course"
             parts.append(safe)
-        return f"preferences_{parts[0]}_{parts[1]}.csv"
+        return f"{prefix}_{parts[0]}_{parts[1]}.csv"
 
     @rx.event(background=True)
     async def export_preferences(self):
+        async for event in self._export_csv("preferences"):
+            yield event
+
+    @rx.event(background=True)
+    async def export_capacities(self):
+        """Item 4: seats left per project for this course, for the script."""
+        async for event in self._export_csv("capacities"):
+            yield event
+
+    async def _export_csv(self, kind: str):
+        exporter = (
+            export_course_capacities_csv
+            if kind == "capacities"
+            else export_course_preferences_csv
+        )
         async with self:
             context = await self._context()
         actor_id, role, _, path, route_id, _ = context
@@ -134,21 +150,19 @@ class AssignmentState(rx.State):
                 f"/faculty/course/{route_id}",
             }:
                 raise PermissionError(_DENIED)
-            csv_text = await asyncio.to_thread(
-                export_course_preferences_csv, actor_id, course_id
-            )
+            csv_text = await asyncio.to_thread(exporter, actor_id, course_id)
             course = await asyncio.to_thread(
                 get_assignment_course_context, actor_id, course_id
             )
-            filename = self._filename(course["code"], course["term"])
+            filename = self._filename(course["code"], course["term"], kind)
             reader = csv.reader(io.StringIO(csv_text, newline=""))
             next(reader)
             empty = next(reader, None) is None
         except (PermissionError, ValueError):
             denied = True
         except Exception:
-            logging.exception("Failed to export course preferences")
-            error = "Preferences could not be exported. Please try again."
+            logging.exception(f"Failed to export course {kind}")
+            error = f"{kind.capitalize()} could not be exported. Please try again."
 
         allowed = await self._authorized(actor_id, role)
         async with self:
@@ -164,7 +178,11 @@ class AssignmentState(rx.State):
                 yield rx.toast.error(error)
             elif empty:
                 self.export_error = ""
-                yield rx.toast.info("No student preferences submitted yet")
+                yield rx.toast.info(
+                    "No projects are shared with this course yet"
+                    if kind == "capacities"
+                    else "No student preferences submitted yet"
+                )
             else:
                 self.export_error = ""
                 yield rx.download(data=csv_text, filename=filename)

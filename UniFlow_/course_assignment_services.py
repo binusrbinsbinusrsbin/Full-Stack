@@ -71,45 +71,91 @@ def get_assignment_course_context(
 
 
 def export_course_preferences_csv(faculty_id: int, course_id: int) -> str:
-    """Export currently enrolled submitters for an owning faculty member or admin."""
+    """Export currently enrolled submitters for an owning faculty member or admin.
+
+    One choice_N column per preference slot the course uses (the faculty
+    setting in courses.preference_slots), so the assignment script reads
+    however many choices students made.
+    """
     _validate_user_id(faculty_id)
     course_id = parse_course_id(course_id)
     with _transaction() as session:
         _require_course_access(session, faculty_id, course_id)
-        rows = (
+        slots = int(
+            session.execute(
+                text("SELECT preference_slots FROM public.courses WHERE id = :course_id"),
+                {"course_id": course_id},
+            ).scalar_one()
+        )
+        rows = session.execute(
+            text(
+                "SELECT u.email AS student, sp.rank, p.title "
+                "FROM public.course_enrollments e "
+                "JOIN public.users u ON u.id = e.student_id "
+                "JOIN public.student_preference sp "
+                "ON sp.student = e.student_id AND sp.course = e.course_id "
+                "LEFT JOIN public.projects p ON p.id = sp.project "
+                "WHERE e.course_id = :course_id "
+                "ORDER BY u.email, sp.rank"
+            ),
+            {"course_id": course_id},
+        ).all()
+    choices_by_student: dict[str, list[str]] = {}
+    for row in rows:
+        choices = choices_by_student.setdefault(str(row.student), [""] * slots)
+        if 1 <= int(row.rank) <= slots:
+            choices[int(row.rank) - 1] = str(row.title or "")
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["student", *[f"choice_{n}" for n in range(1, slots + 1)]])
+    for student, choices in choices_by_student.items():
+        writer.writerow([student, *choices])
+    return output.getvalue()
+
+
+def export_course_capacities_csv(faculty_id: int, course_id: int) -> str:
+    """Seats each project has left for THIS course, for the assignment script.
+
+    Columns: project, capacity. Capacity here is the project's capacity minus
+    students already assigned to it from other courses (never below 0). A
+    project with no limit gets the course's enrollment, which can never be
+    exceeded. Same access rule as the preferences export.
+    """
+    _validate_user_id(faculty_id)
+    course_id = parse_course_id(course_id)
+    with _transaction() as session:
+        _require_course_access(session, faculty_id, course_id)
+        enrolled = int(
             session.execute(
                 text(
-                    "SELECT u.email AS student, "
-                    "MAX(CASE WHEN sp.rank = 1 THEN p.title END) AS choice_1, "
-                    "MAX(CASE WHEN sp.rank = 2 THEN p.title END) AS choice_2, "
-                    "MAX(CASE WHEN sp.rank = 3 THEN p.title END) AS choice_3 "
-                    "FROM public.course_enrollments e "
-                    "JOIN public.users u ON u.id = e.student_id "
-                    "JOIN public.student_preference sp "
-                    "ON sp.student = e.student_id AND sp.course = e.course_id "
-                    "LEFT JOIN public.projects p ON p.id = sp.project "
-                    "WHERE e.course_id = :course_id "
-                    "GROUP BY u.id, u.email ORDER BY u.email"
+                    "SELECT count(*) FROM public.course_enrollments "
+                    "WHERE course_id = :course_id"
                 ),
                 {"course_id": course_id},
-            )
-            .mappings()
-            .all()
+            ).scalar_one()
         )
-        output = io.StringIO(newline="")
-        writer = csv.writer(output)
-        writer.writerow(["student", "choice_1", "choice_2", "choice_3"])
-        for row in rows:
-            writer.writerow(
-                [
-                    row["student"],
-                    row["choice_1"],
-                    row["choice_2"],
-                    row["choice_3"],
-                ]
-            )
-        return output.getvalue()
-
+        rows = session.execute(
+            text(
+                "SELECT p.title, p.capacity, "
+                "(SELECT count(*) FROM public.project_assignment pa "
+                " WHERE pa.project = p.id AND pa.course <> :course_id) AS taken "
+                "FROM public.projects p "
+                "JOIN public.project_course_visibility v ON v.project_id = p.id "
+                "WHERE v.course_id = :course_id AND p.status = 'accepted' "
+                "ORDER BY lower(p.title), p.id"
+            ),
+            {"course_id": course_id},
+        ).all()
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["project", "capacity"])
+    for row in rows:
+        if row.capacity is None:
+            seats = enrolled
+        else:
+            seats = max(int(row.capacity) - int(row.taken), 0)
+        writer.writerow([str(row.title), seats])
+    return output.getvalue()
 
 ASSIGNMENT_MAX_BYTES = 1_048_576
 
@@ -208,6 +254,81 @@ def _visible_assignment_projects(session: Session, course_id: int):
     ).all()
 
 
+# ------------------------------------------------ project capacity (item 4) --
+# projects.capacity is the most students a project takes, counted across ALL
+# courses: a project shared with two courses is one team on one workspace board
+# (workspace access checks pa.project without a course). NULL means no limit.
+
+
+def lock_course_projects(session: Session, course_id: int) -> None:
+    """Lock this course's assignable projects before counting seats, so two
+    faculty can't fill a project's last seat at the same time. Id order keeps
+    concurrent lockers from deadlocking."""
+    session.execute(
+        text(
+            "SELECT p.id FROM public.projects p "
+            "JOIN public.project_course_visibility v ON v.project_id = p.id "
+            "WHERE v.course_id = :course_id AND p.status = 'accepted' "
+            "ORDER BY p.id FOR UPDATE OF p"
+        ),
+        {"course_id": course_id},
+    ).all()
+
+
+def _seats_used_elsewhere(
+    session: Session, course_id: int, project_ids: list[int]
+) -> dict[int, tuple[int | None, int]]:
+    """{project_id: (capacity, seats taken by students in OTHER courses)}."""
+    if not project_ids:
+        return {}
+    rows = session.execute(
+        text(
+            "SELECT p.id, p.capacity, "
+            "(SELECT count(*) FROM public.project_assignment pa "
+            " WHERE pa.project = p.id AND pa.course <> :course_id) AS taken "
+            "FROM public.projects p WHERE p.id = ANY(:project_ids)"
+        ),
+        {"course_id": course_id, "project_ids": sorted(set(project_ids))},
+    ).all()
+    return {
+        int(r.id): (int(r.capacity) if r.capacity is not None else None, int(r.taken))
+        for r in rows
+    }
+
+
+def _apply_capacity(
+    session: Session,
+    course_id: int,
+    accepted: list[tuple[AssignmentTextLine, ValidAssignment]],
+    skipped: list[SkippedAssignmentLine],
+) -> list[ValidAssignment]:
+    """Keep rows in file order until each project is full; skip the rest.
+
+    An import replaces this course's assignments, so a project's seats are
+    the other courses' assignments plus this file's rows for it.
+    """
+    seats = _seats_used_elsewhere(
+        session, course_id, [row["project"] for _, row in accepted]
+    )
+    used = {project: taken for project, (_, taken) in seats.items()}
+    valid: list[ValidAssignment] = []
+    for entry, row in accepted:
+        capacity = seats.get(row["project"], (None, 0))[0]
+        if capacity is not None and used.get(row["project"], 0) >= capacity:
+            skipped.append(
+                SkippedAssignmentLine(
+                    line=entry["line"],
+                    text=entry["text"],
+                    reason=f"Project is full (capacity {capacity}, all courses)",
+                )
+            )
+            continue
+        used[row["project"]] = used.get(row["project"], 0) + 1
+        valid.append(row)
+    skipped.sort(key=lambda row: row["line"])
+    return valid
+
+
 def _validate_assignment_text(
     session: Session, course_id: int, content: str
 ) -> AssignmentPreview:
@@ -246,7 +367,7 @@ def _validate_assignment_text(
     for project in _visible_assignment_projects(session, course_id):
         projects.setdefault(str(project.title), set()).add(int(project.id))
     seen: set[int] = set()
-    valid: list[ValidAssignment] = []
+    accepted: list[tuple[AssignmentTextLine, ValidAssignment]] = []
     skipped: list[SkippedAssignmentLine] = []
     for entry in entries:
         matches = accounts.get(entry["email"], [])
@@ -271,9 +392,12 @@ def _validate_assignment_text(
                 elif len(project_ids) > 1:
                     reason = "Project title is ambiguous"
                 else:
-                    valid.append(
-                        ValidAssignment(
-                            student=student_id, project=next(iter(project_ids))
+                    accepted.append(
+                        (
+                            entry,
+                            ValidAssignment(
+                                student=student_id, project=next(iter(project_ids))
+                            ),
                         )
                     )
         if reason:
@@ -282,6 +406,7 @@ def _validate_assignment_text(
                     line=entry["line"], text=entry["text"], reason=reason
                 )
             )
+    valid = _apply_capacity(session, course_id, accepted, skipped)
     return AssignmentPreview(valid=valid, skipped=skipped)
 
 
@@ -333,6 +458,7 @@ def save_course_assignments(
     course_id = parse_course_id(course_id)
     with _transaction() as session:
         _require_course_access(session, actor_id, course_id)
+        lock_course_projects(session, course_id)
         preview = _validate_assignment_text(session, course_id, content)
         count, snapshot = _assignment_snapshot(session, course_id)
         if context_is_current is not None and not context_is_current():
@@ -451,8 +577,8 @@ def update_manual_assignment(
 
         project = session.execute(
             text(
-                "SELECT id, title FROM public.projects "
-                "WHERE id = :project_id FOR SHARE"
+                "SELECT id, title, capacity FROM public.projects "
+                "WHERE id = :project_id FOR UPDATE"
             ),
             {"project_id": project_id},
         ).first()
@@ -465,6 +591,29 @@ def update_manual_assignment(
 
         if project_id not in {int(row.id) for row in visible_projects}:
             raise ValueError("Project not visible to this course")
+
+        # Item 4: capacity counts students from every course. This student's
+        # own row in this course doesn't count, so re-saving the same project
+        # works even when it's full.
+        capacity = getattr(project, "capacity", None)
+        if capacity is not None:
+            taken = session.execute(
+                text(
+                    "SELECT count(*) FROM public.project_assignment "
+                    "WHERE project = :project_id "
+                    "AND NOT (student = :student_id AND course = :course_id)"
+                ),
+                {
+                    "project_id": project_id,
+                    "student_id": student_id,
+                    "course_id": course_id,
+                },
+            ).scalar_one()
+            if int(taken) >= int(capacity):
+                raise ValueError(
+                    f"{project.title} is full ({int(taken)}/{int(capacity)} "
+                    "students across all courses)."
+                )
 
         session.execute(
             text(
@@ -488,6 +637,15 @@ def update_manual_assignment(
         return "Student assignment updated successfully."
 
 
+def _seat_label(project) -> str:
+    """"Dock Scheduler (3/4)" when the project has a capacity."""
+    capacity = getattr(project, "capacity", None)
+    if capacity is None:
+        return str(project.title)
+    taken = int(getattr(project, "taken", 0) or 0)
+    return f"{project.title} ({taken}/{int(capacity)})"
+
+
 class ManualProjectOption(TypedDict):
     id: str
     title: str
@@ -506,7 +664,9 @@ def list_manual_assignment_projects(
 
         projects = session.execute(
             text(
-                "SELECT DISTINCT p.id, p.title "
+                "SELECT DISTINCT p.id, p.title, p.capacity, "
+                "(SELECT count(*) FROM public.project_assignment pa "
+                " WHERE pa.project = p.id) AS taken "
                 "FROM public.projects p "
                 "JOIN public.project_course_visibility v "
                 "ON v.project_id = p.id "
@@ -520,7 +680,7 @@ def list_manual_assignment_projects(
         return [
             ManualProjectOption(
                 id=str(project.id),
-                title=str(project.title),
+                title=_seat_label(project),
             )
             for project in projects
         ]
