@@ -8,6 +8,7 @@ from UniFlow_.components.dashboard_layout import (
 )
 from UniFlow_.states.workspace_state import WorkspaceState
 from UniFlow_.assignment_services import AssignedProject, Teammate
+from UniFlow_.components.project_links import links_list
 from UniFlow_.project_services import SharedStudentProject, StudentProjectFile
 from UniFlow_.states.student_state import (
     StudentState,
@@ -180,6 +181,19 @@ def student_project_detail_content() -> rx.Component:
                 class_name="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-[#667078]",
             ),
             class_name="rounded-2xl border border-[#E2E4DC] bg-white p-6",
+        ),
+        rx.cond(
+            StudentProjectDetailState.links.length() > 0,
+            rx.el.section(
+                rx.el.h2(
+                    "Links", class_name="text-lg font-semibold text-[#172B3D]"
+                ),
+                rx.el.div(
+                    links_list(StudentProjectDetailState.links),
+                    class_name="mt-2",
+                ),
+                class_name="mt-6 rounded-2xl border border-[#E2E4DC] bg-white p-6",
+            ),
         ),
         rx.el.section(
             rx.el.h2(

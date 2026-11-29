@@ -16,6 +16,12 @@ from typing import TypedDict
 
 from sqlalchemy import text
 
+from UniFlow_.project_links import (
+    ProjectLinkRow,
+    clean_links,
+    list_project_links,
+    replace_project_links,
+)
 from UniFlow_.review_services import STATUS_LABELS, _validate_project_id
 from UniFlow_.user_services import (
     _required_text,
@@ -36,6 +42,7 @@ class SponsorProjectDetail(TypedDict):
     status_label: str
     feedback: str
     can_resubmit: bool
+    links: list[ProjectLinkRow]
 
 
 def _clean_field(value: str, label: str, maximum: int) -> str:
@@ -77,6 +84,8 @@ def get_sponsor_project(
                 {"project_id": project_id},
             ).mappings().first()
 
+            links = list_project_links(session, project_id)
+
         status = str(project["status"])
         return SponsorProjectDetail(
             id=str(project["id"]),
@@ -88,6 +97,7 @@ def get_sponsor_project(
             if status != "pending"
             else "",
             can_resubmit=status == "revision_requested",
+            links=links,
         )
 
     except Exception as e:
@@ -96,11 +106,16 @@ def get_sponsor_project(
 
 
 def resubmit_project(
-    sponsor_id: int, project_id: int, title: str, description: str
+    sponsor_id: int,
+    project_id: int,
+    title: str,
+    description: str,
+    links: list | None = None,
 ) -> None:
     """Save the sponsor's edits and send the project back to faculty review.
 
-    Existing attachments stay attached. Raises PermissionError if the caller
+    Existing attachments stay attached. Links are replaced with `links`;
+    pass None to leave them unchanged. Raises PermissionError if the caller
     is not an active sponsor, and ValueError for bad input or a project that
     isn't theirs or isn't waiting for changes. Nothing is saved on error.
     """
@@ -108,6 +123,7 @@ def resubmit_project(
     _validate_project_id(project_id)
     title = _clean_field(title, "Title", TITLE_MAX_CHARS)
     description = _clean_field(description, "Description", DESCRIPTION_MAX_CHARS)
+    cleaned_links = None if links is None else clean_links(links)
 
     with _transaction() as session:
         sponsor = session.execute(
@@ -157,3 +173,6 @@ def resubmit_project(
             ),
             {"project_id": project_id, "actor_id": sponsor_id},
         )
+
+        if cleaned_links is not None:
+            replace_project_links(session, project_id, cleaned_links)

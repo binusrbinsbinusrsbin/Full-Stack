@@ -6,6 +6,7 @@ from UniFlow_.components.dashboard_layout import (
     home_content,
     page_header,
 )
+from UniFlow_.components.project_links import links_editor
 from UniFlow_.project_services import SponsorProject
 from UniFlow_.states.sponsor_state import SponsorState
 from UniFlow_.components.sponsor_project import (
@@ -115,7 +116,7 @@ def sponsor_submit() -> rx.Component:
                     class_name="flex items-center gap-2",
                 ),
                 rx.el.p(
-                    "Title and description are required. Attachments are optional.",
+                    "Title and description are required. Attachments and links are optional.",
                     class_name="mt-2 text-sm text-[#667078]",
                 ),
                 rx.el.div(
@@ -244,6 +245,20 @@ def sponsor_submit() -> rx.Component:
                     ),
                     class_name="mt-6",
                 ),
+                rx.el.div(
+                    links_editor(
+                        rows=SponsorState.link_rows,
+                        error=SponsorState.links_error,
+                        disabled=SponsorState.loading
+                        | ~SponsorState.authorized,
+                        on_label=SponsorState.set_link_label,
+                        on_url=SponsorState.set_link_url,
+                        on_add=SponsorState.add_link_row,
+                        on_remove=SponsorState.remove_link_row,
+                        id_prefix="project_link",
+                    ),
+                    class_name="mt-6",
+                ),
                 _inline_error(
                     SponsorState.submission_error, "project_submission_error"
                 ),
@@ -252,7 +267,7 @@ def sponsor_submit() -> rx.Component:
                         rx.cond(
                             SponsorState.loading,
                             "Validating and saving your submission…",
-                            "Your project and attachments will be saved together.",
+                            "Your project, attachments, and links will be saved together.",
                         ),
                         role="status",
                         custom_attrs={"aria-live": "polite"},

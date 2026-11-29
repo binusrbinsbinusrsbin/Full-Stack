@@ -5,6 +5,12 @@ from typing import TypedDict
 
 from sqlalchemy import text
 
+from UniFlow_.project_links import (
+    ProjectLinkRow,
+    clean_links,
+    list_project_links,
+    replace_project_links,
+)
 from UniFlow_.review_services import STATUS_LABELS
 from UniFlow_.user_services import (
     _get_engine,
@@ -68,12 +74,14 @@ def submit_project(
     title: str,
     description: str,
     files: list[ValidatedFile],
+    links: list | None = None,
 ) -> int:
-    """Save one submission and all attachments in the existing transaction."""
+    """Save one submission, its attachments and links in one transaction."""
     _validate_user_id(sponsor_id)
 
     title = _required_text(title, "Title")
     description = _required_text(description, "Description")
+    links = clean_links(links)
 
     if len(files) > MAX_FILES:
         raise ValueError("Choose at most 3 attachments. Nothing was saved.")
@@ -148,6 +156,8 @@ def submit_project(
                 ),
                 [{"project_id": project_id, **file} for file in files],
             )
+
+        replace_project_links(session, project_id, links)
 
     return project_id
 
@@ -247,6 +257,8 @@ def get_faculty_project_details(project_id: int) -> dict | None:
             .all()
         )
 
+        links = list_project_links(session, project_id)
+
         return {
             "id": str(project["id"]),
             "title": str(project["title"]),
@@ -262,6 +274,7 @@ def get_faculty_project_details(project_id: int) -> dict | None:
                 }
                 for file in attachments
             ],
+            "links": links,
         }
 
 
@@ -327,6 +340,7 @@ class StudentProjectFile(TypedDict):
 
 class StudentProjectDetail(SharedStudentProject):
     files: list[StudentProjectFile]
+    links: list[ProjectLinkRow]
 
 
 class StudentProjectDownload(TypedDict):
@@ -421,6 +435,8 @@ def get_shared_project_for_student(
                 .mappings()
                 .all()
             )
+            # Read only once the visibility check above has passed.
+            links = list_project_links(connection, project_id) if rows else []
         if not rows:
             return None
         project = rows[0]
@@ -441,6 +457,7 @@ def get_shared_project_for_student(
                 for row in rows
                 if row["file_id"] is not None
             ],
+            links=links,
         )
     except Exception as e:
         logging.exception(f"Error: {e}")

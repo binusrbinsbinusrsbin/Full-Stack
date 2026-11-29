@@ -6,6 +6,7 @@ from UniFlow_.sponsor_review_services import (
     DESCRIPTION_MAX_CHARS,
     TITLE_MAX_CHARS,
 )
+from UniFlow_.components.project_links import links_editor, links_list
 from UniFlow_.states.sponsor_project_state import SponsorProjectState
 
 
@@ -71,7 +72,8 @@ def _resubmit_form() -> rx.Component:
         ),
         rx.el.p(
             "Update your project based on the feedback, then resubmit it for "
-            "review. Your attachments stay the same.",
+            "review. Your attachments stay the same; links are saved as "
+            "listed below.",
             class_name="mt-1 text-sm text-[#667078]",
         ),
         rx.el.div(
@@ -100,6 +102,18 @@ def _resubmit_form() -> rx.Component:
                 rows=8,
                 disabled=SponsorProjectState.saving,
                 class_name=_INPUT,
+            ),
+            class_name="mt-4",
+        ),
+        rx.el.div(
+            links_editor(
+                rows=SponsorProjectState.edit_links,
+                disabled=SponsorProjectState.saving,
+                on_label=SponsorProjectState.set_link_label,
+                on_url=SponsorProjectState.set_link_url,
+                on_add=SponsorProjectState.add_link_row,
+                on_remove=SponsorProjectState.remove_link_row,
+                id_prefix="resubmit_link",
             ),
             class_name="mt-4",
         ),
@@ -208,6 +222,17 @@ def sponsor_project_content() -> rx.Component:
                         rx.el.p(
                             SponsorProjectState.project["description"],
                             class_name="mt-4 whitespace-pre-wrap text-sm leading-6 text-[#172B3D]",
+                        ),
+                        rx.el.h2(
+                            "Links",
+                            class_name="mt-6 text-sm font-semibold text-[#172B3D]",
+                        ),
+                        rx.el.div(
+                            links_list(
+                                SponsorProjectState.links,
+                                "You haven't added any links.",
+                            ),
+                            class_name="mt-1",
                         ),
                         class_name=_CARD,
                     ),

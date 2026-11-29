@@ -3,6 +3,7 @@ import reflex as rx
 import asyncio
 import logging
 
+from UniFlow_.project_links import ProjectLinkRow
 from UniFlow_.project_services import (
     SharedStudentProject,
     StudentProjectFile,
@@ -133,6 +134,7 @@ class StudentProjectDetailState(rx.State):
     title: str = ""
     description: str = ""
     files: list[StudentProjectFile] = []
+    links: list[ProjectLinkRow] = []
     selected_project_id: str = ""
     authorized: bool = False
     ready: bool = False
@@ -145,6 +147,7 @@ class StudentProjectDetailState(rx.State):
         self.title = ""
         self.description = ""
         self.files = []
+        self.links = []
         self.selected_project_id = ""
         self.authorized = False
         self.ready = False
@@ -225,6 +228,7 @@ class StudentProjectDetailState(rx.State):
                 self.title = detail["title"]
                 self.description = detail["description"]
                 self.files = detail["files"]
+                self.links = detail["links"]
                 self.selected_project_id = route_id
                 self.authorized = True
                 self.ready = True
