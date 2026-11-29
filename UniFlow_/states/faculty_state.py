@@ -22,7 +22,7 @@ from UniFlow_.courses_services import create_course as save_course
 
 from UniFlow_.states.login_state import LoginState
 from UniFlow_.states.role_guard import check_dashboard_access
-from UniFlow_.project_links import ProjectLinkRow
+from UniFlow_.project_link_services import ProjectLinkRow
 from UniFlow_.project_services import (
     get_faculty_projects,
     get_faculty_project_details,

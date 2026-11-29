@@ -14,7 +14,7 @@ from sqlalchemy import text
 
 import UniFlow_.project_services as project_services
 import UniFlow_.sponsor_review_services as sponsor_review_services
-from UniFlow_.project_links import (
+from UniFlow_.project_link_services import (
     MAX_LINKS,
     clean_links,
     list_project_links,

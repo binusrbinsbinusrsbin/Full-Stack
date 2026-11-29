@@ -7,7 +7,7 @@
 
 import reflex as rx
 
-from UniFlow_.project_links import LABEL_MAX_CHARS, MAX_LINKS, URL_MAX_CHARS
+from UniFlow_.project_link_services import LABEL_MAX_CHARS, MAX_LINKS, URL_MAX_CHARS
 
 
 _INPUT = (

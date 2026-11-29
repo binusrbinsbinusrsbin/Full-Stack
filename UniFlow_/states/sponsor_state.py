@@ -4,7 +4,7 @@ import asyncio
 import logging
 from typing import Any
 
-from UniFlow_.project_links import (
+from UniFlow_.project_link_services import (
     ProjectLinkRow,
     clean_links,
     with_row_added,

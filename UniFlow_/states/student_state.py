@@ -3,7 +3,7 @@ import reflex as rx
 import asyncio
 import logging
 
-from UniFlow_.project_links import ProjectLinkRow
+from UniFlow_.project_link_services import ProjectLinkRow
 from UniFlow_.project_services import (
     SharedStudentProject,
     StudentProjectFile,
