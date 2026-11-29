@@ -9,6 +9,7 @@ from UniFlow_.components.dashboard_layout import (
 )
 from UniFlow_.states.faculty_state import FacultyState
 from UniFlow_.components.review_panel import review_panel
+from UniFlow_.components.project_links import links_list
 from UniFlow_.courses_services import CourseRow
 from UniFlow_.assignment_services import CourseStudentRow, FacultyCourseStudents
 from UniFlow_.states.faculty_students_state import FacultyStudentsState
@@ -233,6 +234,12 @@ def _project_details_content() -> rx.Component:
                     ),
                     rx.text(
                         FacultyState.selected_project["description"],
+                    ),
+                    rx.divider(),
+                    rx.heading("Links", size="4"),
+                    links_list(
+                        FacultyState.project_links,
+                        "No links added for this project.",
                     ),
                     rx.divider(),
                     _attachments_content(),

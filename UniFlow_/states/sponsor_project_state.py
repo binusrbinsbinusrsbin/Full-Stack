@@ -4,6 +4,12 @@ import logging
 
 import reflex as rx
 
+from UniFlow_.project_link_services import (
+    ProjectLinkRow,
+    with_row_added,
+    with_row_field,
+    with_row_removed,
+)
 from UniFlow_.sponsor_review_services import (
     get_sponsor_project,
     resubmit_project,
@@ -15,6 +21,8 @@ class SponsorProjectState(rx.State):
     project: dict = {}
     edit_title: str = ""
     edit_description: str = ""
+    links: list[ProjectLinkRow] = []
+    edit_links: list[ProjectLinkRow] = []
     page_error: str = ""
     form_error: str = ""
     form_message: str = ""
@@ -25,6 +33,8 @@ class SponsorProjectState(rx.State):
         self.project = {}
         self.edit_title = ""
         self.edit_description = ""
+        self.links = []
+        self.edit_links = []
         self.page_error = ""
         self.form_error = ""
         self.form_message = ""
@@ -36,9 +46,14 @@ class SponsorProjectState(rx.State):
         return int(self.router.page.params.get("id", ""))
 
     def _show(self, details: dict):
-        self.project = dict(details)
+        self.project = {k: v for k, v in details.items() if k != "links"}
         self.edit_title = details["title"]
         self.edit_description = details["description"]
+        self.links = list(details.get("links", []))
+        self.edit_links = [
+            ProjectLinkRow(label=link["label"], url=link["url"])
+            for link in self.links
+        ]
 
     @rx.event
     def set_edit_title(self, value: str):
@@ -49,6 +64,26 @@ class SponsorProjectState(rx.State):
     def set_edit_description(self, value: str):
         if not self.saving:
             self.edit_description = value
+
+    @rx.event
+    def add_link_row(self):
+        if not self.saving:
+            self.edit_links = with_row_added(self.edit_links)
+
+    @rx.event
+    def remove_link_row(self, index: int):
+        if not self.saving:
+            self.edit_links = with_row_removed(self.edit_links, int(index))
+
+    @rx.event
+    def set_link_label(self, index: int, value: str):
+        if not self.saving:
+            self.edit_links = with_row_field(self.edit_links, int(index), "label", value)
+
+    @rx.event
+    def set_link_url(self, index: int, value: str):
+        if not self.saving:
+            self.edit_links = with_row_field(self.edit_links, int(index), "url", value)
 
     @rx.event
     async def load_project(self):
@@ -104,6 +139,7 @@ class SponsorProjectState(rx.State):
                 project_id,
                 self.edit_title,
                 self.edit_description,
+                self.edit_links,
             )
             details = get_sponsor_project(int(account.id), project_id)
         except (PermissionError, ValueError) as e:

@@ -22,6 +22,7 @@ from UniFlow_.courses_services import create_course as save_course
 
 from UniFlow_.states.login_state import LoginState
 from UniFlow_.states.role_guard import check_dashboard_access
+from UniFlow_.project_link_services import ProjectLinkRow
 from UniFlow_.project_services import (
     get_faculty_projects,
     get_faculty_project_details,
@@ -36,6 +37,7 @@ class FacultyState(rx.State):
     projects: list[dict] = []
     selected_project: dict = {}
     files: list[dict] = []
+    project_links: list[ProjectLinkRow] = []
     project_error: str = ""
     courses: list[CourseRow] = []
     courses_loading: bool = False
@@ -86,6 +88,7 @@ class FacultyState(rx.State):
         self.projects = []
         self.selected_project = {}
         self.files = []
+        self.project_links = []
         self.project_error = ""
         self.courses = []
         self.courses_loading = False
@@ -307,10 +310,11 @@ class FacultyState(rx.State):
                     self.selected_project = {
                         key: value
                         for key, value in details.items()
-                        if key != "files"
+                        if key not in ("files", "links")
                     }
 
                     self.files = details.get("files", [])
+                    self.project_links = details.get("links", [])
 
         except (ValueError, TypeError):
             self.project_error = "Invalid project ID."

@@ -4,6 +4,13 @@ import asyncio
 import logging
 from typing import Any
 
+from UniFlow_.project_link_services import (
+    ProjectLinkRow,
+    clean_links,
+    with_row_added,
+    with_row_field,
+    with_row_removed,
+)
 from UniFlow_.project_services import SponsorProject, list_sponsor_projects
 from UniFlow_.project_services import submit_project as save_project
 from UniFlow_.utils.files import ValidatedFile, read_and_validate
@@ -22,7 +29,10 @@ class SponsorState(rx.State):
     submission_error: str = ""
     loading: bool = False
     success_message: str = ""
+    link_rows: list[ProjectLinkRow] = []
+    links_error: str = ""
     _pending_files: list[ValidatedFile] = []
+    _pending_links: list[ProjectLinkRow] = []
     projects: list[SponsorProject] = []
     projects_loading: bool = False
     projects_loaded: bool = False
@@ -43,6 +53,9 @@ class SponsorState(rx.State):
         self.submission_error = ""
         self.success_message = ""
         self._pending_files = []
+        self.link_rows = []
+        self.links_error = ""
+        self._pending_links = []
         self.projects = []
         self.projects_loading = False
         self.projects_loaded = False
@@ -123,6 +136,30 @@ class SponsorState(rx.State):
             self.description_error = ""
 
     @rx.event
+    def add_link_row(self):
+        if not self.loading:
+            self.link_rows = with_row_added(self.link_rows)
+            self.links_error = ""
+
+    @rx.event
+    def remove_link_row(self, index: int):
+        if not self.loading:
+            self.link_rows = with_row_removed(self.link_rows, int(index))
+            self.links_error = ""
+
+    @rx.event
+    def set_link_label(self, index: int, value: str):
+        if not self.loading:
+            self.link_rows = with_row_field(self.link_rows, int(index), "label", value)
+            self.links_error = ""
+
+    @rx.event
+    def set_link_url(self, index: int, value: str):
+        if not self.loading:
+            self.link_rows = with_row_field(self.link_rows, int(index), "url", value)
+            self.links_error = ""
+
+    @rx.event
     def report_upload_rejections(self, rejections: list[dict[str, Any]]):
         if self.loading:
             return
@@ -168,7 +205,12 @@ class SponsorState(rx.State):
         self.upload_error = ""
         self.submission_error = ""
         self.success_message = ""
-        if self.title_error or self.description_error:
+        self.links_error = ""
+        try:
+            self._pending_links = clean_links(self.link_rows)
+        except ValueError as e:
+            self.links_error = str(e)
+        if self.title_error or self.description_error or self.links_error:
             return False
         self.loading = True
         try:
@@ -216,9 +258,16 @@ class SponsorState(rx.State):
                 title = self.title
                 description = self.description
                 attachments = self._pending_files
+                links = self._pending_links
                 self._pending_files = []
+                self._pending_links = []
             await asyncio.to_thread(
-                save_project, int(account.id), title, description, attachments
+                save_project,
+                int(account.id),
+                title,
+                description,
+                attachments,
+                links,
             )
             async with self:
                 login = await self.get_state(LoginState)
@@ -230,6 +279,7 @@ class SponsorState(rx.State):
                 if same_session:
                     self.title = ""
                     self.description = ""
+                    self.link_rows = []
                     self.success_message = (
                         "Your project was submitted successfully."
                     )
@@ -254,6 +304,7 @@ class SponsorState(rx.State):
             async with self:
                 self.loading = False
                 self._pending_files = []
+                self._pending_links = []
 
     @rx.event
     async def logout(self):
