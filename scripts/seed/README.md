@@ -12,9 +12,10 @@ it is not written in this repo.
 Order on **every** branch:
 
 1. `db/migrations/chatdev.sql` (creates the chat tables; once per branch)
-2. `scripts/seed/seed.sql`
+2. `db/migrations/sprint5.sql` (preference slots, project capacity, project links; once per branch)
+3. `scripts/seed/seed.sql`
 
-If step 1 is skipped, `seed.sql` stops at its first line and changes nothing.
+If step 1 or 2 is skipped, `seed.sql` stops at its first line and changes nothing.
 
 Run each file in the Neon SQL Editor with the **branch dropdown set to the right
 branch**, or with `psql "<branch connection string>" -f <file>`.
