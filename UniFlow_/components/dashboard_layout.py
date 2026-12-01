@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 import reflex as rx
 
+from UniFlow_.components.notification_bell import notification_bell
 from UniFlow_.states.login_state import LoginState
 
 
@@ -80,6 +81,7 @@ def _top_bar(role_label: str, nav: list[NavItem], active: str) -> rx.Component:
                 class_name="min-w-0",
             ),
             rx.el.div(
+                notification_bell(),
                 rx.el.div(
                     rx.el.p(
                         LoginState.full_name,

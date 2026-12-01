@@ -11,6 +11,7 @@ from typing import TypedDict
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from UniFlow_.notification_services import notify, quote_title
 from UniFlow_.courses_services import _owned_course, parse_course_id
 from UniFlow_.user_services import _transaction, _validate_user_id
 
@@ -492,6 +493,7 @@ def save_course_assignments(
             raise PermissionError(
                 "Assignment import context changed. Nothing was changed."
             )
+        previous = _current_assignments(session, course_id)
         if replace:
             session.execute(
                 text(
@@ -518,11 +520,59 @@ def save_course_assignments(
             raise PermissionError(
                 "Assignment import context changed. Nothing was changed."
             )
+        _notify_assigned(
+            session,
+            [
+                (int(row["student"]), int(row["project"]))
+                for row in preview["valid"]
+                if previous.get(int(row["student"])) != int(row["project"])
+            ],
+        )
         result["saved"] = len(preview["valid"])
         result["message"] = (
             f"Saved {result['saved']} assignments. Skipped {len(result['skipped'])} rows."
         )
         return result
+
+
+def _current_assignments(session: Session, course_id: int) -> dict[int, int]:
+    """student id -> project id for everyone assigned in this course."""
+    rows = session.execute(
+        text(
+            "SELECT student, project FROM public.project_assignment "
+            "WHERE course = :course_id"
+        ),
+        {"course_id": course_id},
+    ).all()
+    return {int(row.student): int(row.project) for row in rows}
+
+
+def _notify_assigned(session: Session, pairs: list[tuple[int, int]]) -> None:
+    """Tell each student which project they were (re)assigned to.
+
+    Only call it for students whose project actually changed, so re-saving the
+    same assignments doesn't send duplicates.
+    """
+    if not pairs:
+        return
+    titles = {
+        int(row.id): row.title
+        for row in session.execute(
+            text("SELECT id, title FROM public.projects WHERE id = ANY(:ids)"),
+            {"ids": sorted({project for _, project in pairs})},
+        )
+    }
+    by_project: dict[int, list[int]] = {}
+    for student, project in pairs:
+        by_project.setdefault(project, []).append(student)
+    for project, students in by_project.items():
+        notify(
+            session,
+            students,
+            "project_assigned",
+            f"You were assigned to the project {quote_title(titles.get(project, 'a project'))}",
+            "/student/my-project",
+        )
 
 
 # T12 (#101): Manual assignment edits for faculty
@@ -615,6 +665,10 @@ def update_manual_assignment(
                     "students across all courses)."
                 )
 
+        previous_project = _current_assignments(session, course_id).get(
+            int(student_id)
+        )
+
         session.execute(
             text(
                 "INSERT INTO public.project_assignment "
@@ -633,6 +687,9 @@ def update_manual_assignment(
                 "actor_id": actor_id,
             },
         )
+
+        if previous_project != int(project_id):
+            _notify_assigned(session, [(int(student_id), int(project_id))])
 
         return "Student assignment updated successfully."
 

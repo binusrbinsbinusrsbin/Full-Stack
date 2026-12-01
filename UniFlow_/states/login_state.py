@@ -64,6 +64,7 @@ class LoginState(rx.State):
         from UniFlow_.states.workspace_state import WorkspaceState
         from UniFlow_.states.chat_state import ChatState
         from UniFlow_.states.workspace_tab_state import WorkspaceTabState
+        from UniFlow_.states.notification_state import NotificationState
 
         for state_class in (
             AdminState,
@@ -73,6 +74,7 @@ class LoginState(rx.State):
             WorkspaceState,
             ChatState,
             WorkspaceTabState,
+            NotificationState,
         ):
             dashboard = await self.get_state(state_class)
             dashboard._clear_access()

@@ -14,7 +14,8 @@
 
 BEGIN;
 
-TRUNCATE public.chat_message, public.chat_channel_project, public.chat_channel,
+TRUNCATE public.notifications,
+         public.chat_message, public.chat_channel_project, public.chat_channel,
          public.project_links,
          public.ticket, public.milestone, public.project_assignment, public.student_preference,
          public.project_course_visibility, public.project_reviews, public.project_files,
