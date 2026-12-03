@@ -176,25 +176,31 @@ class NotificationState(rx.State):
             self.loading = False
 
     @rx.event
-    async def open_item(self, notification_id: str, link: str):
-        """Mark the notification read, then go to its page."""
+    async def open_item(self, notification_id: str):
+        """Mark the notification read, then go to its page.
+
+        The link comes from the server-side list loaded for this user, never
+        from the browser, so a crafted event can't redirect anywhere else.
+        """
         if not await self._session_ok():
+            return
+        item = next(
+            (entry for entry in self.items if entry["id"] == notification_id), None
+        )
+        if item is None:
             return
         try:
             await asyncio.to_thread(mark_read, self._actor_id, int(notification_id))
         except Exception:
             logging.exception("Could not mark notification read")
-        was_unread = any(
-            item["id"] == notification_id and not item["is_read"]
-            for item in self.items
-        )
-        self.items = [
-            {**item, "is_read": True} if item["id"] == notification_id else item
-            for item in self.items
-        ]
-        if was_unread:
+        if not item["is_read"]:
             self.unread = max(0, self.unread - 1)
+        self.items = [
+            {**entry, "is_read": True} if entry["id"] == notification_id else entry
+            for entry in self.items
+        ]
         self.panel_open = False
+        link = item["link"]
         # Only follow in-app paths (the database enforces this too).
         if link.startswith("/") and not link.startswith("//"):
             return rx.redirect(link)

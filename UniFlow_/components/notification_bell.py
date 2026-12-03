@@ -40,7 +40,7 @@ def _item(item: NotificationItem) -> rx.Component:
                 class_name="min-w-0",
             ),
             type="button",
-            on_click=NotificationState.open_item(item["id"], item["link"]),
+            on_click=NotificationState.open_item(item["id"]),
             class_name=f"flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-[#F0F6F3] {_FOCUS}",
         ),
     )
