@@ -18,6 +18,7 @@ from typing import TypedDict
 
 from sqlalchemy import text
 
+from UniFlow_.notification_services import notify, quote_title
 from UniFlow_.user_services import _transaction, _validate_user_id
 
 
@@ -29,6 +30,16 @@ REVIEW_ACTIONS: dict[str, tuple[str, bool]] = {
     "accept": ("accepted", False),
     "request_revision": ("revision_requested", True),
     "reject": ("rejected", True),
+}
+
+# What the sponsor sees in their bell after each review decision.
+_REVIEW_NOTIFICATIONS: dict[str, tuple[str, str]] = {
+    "accepted": ("project_accepted", "Your project {title} was accepted"),
+    "revision_requested": (
+        "project_revision_requested",
+        "Faculty requested changes to {title}",
+    ),
+    "rejected": ("project_rejected", "Your project {title} was not accepted"),
 }
 
 _NOTES_REQUIRED_MESSAGES = {
@@ -212,7 +223,7 @@ def review_project(
             text(
                 "UPDATE public.projects SET status = :new_status "
                 "WHERE id = :project_id AND status = 'pending' "
-                "RETURNING id"
+                "RETURNING id, sponsor_id, title"
             ),
             {"new_status": new_status, "project_id": project_id},
         ).first()
@@ -238,6 +249,15 @@ def review_project(
                 "action": new_status,
                 "notes": cleaned_notes,
             },
+        )
+
+        kind, message = _REVIEW_NOTIFICATIONS[new_status]
+        notify(
+            session,
+            [updated.sponsor_id],
+            kind,
+            message.format(title=quote_title(updated.title)),
+            f"/sponsor/project/{project_id}",
         )
 
     return new_status

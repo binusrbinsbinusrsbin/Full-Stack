@@ -5,6 +5,7 @@ from typing import TypedDict
 
 from sqlalchemy import text
 
+from UniFlow_.notification_services import notify_active_faculty, quote_title
 from UniFlow_.project_link_services import (
     ProjectLinkRow,
     clean_links,
@@ -158,6 +159,13 @@ def submit_project(
             )
 
         replace_project_links(session, project_id, links)
+
+        notify_active_faculty(
+            session,
+            "project_submitted",
+            f"New project submitted for review: {quote_title(title)}",
+            f"/faculty/project/{project_id}",
+        )
 
     return project_id
 

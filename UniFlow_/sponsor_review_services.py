@@ -16,6 +16,7 @@ from typing import TypedDict
 
 from sqlalchemy import text
 
+from UniFlow_.notification_services import notify_active_faculty, quote_title
 from UniFlow_.project_link_services import (
     ProjectLinkRow,
     clean_links,
@@ -176,3 +177,10 @@ def resubmit_project(
 
         if cleaned_links is not None:
             replace_project_links(session, project_id, cleaned_links)
+
+        notify_active_faculty(
+            session,
+            "project_resubmitted",
+            f"{quote_title(title)} was resubmitted with the requested changes",
+            f"/faculty/project/{project_id}",
+        )
