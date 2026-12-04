@@ -9,6 +9,7 @@ from UniFlow_.components.dashboard_layout import (
 from UniFlow_.states.admin_state import AdminState, ApprovedUser, PendingRequest
 from UniFlow_.components.bulk_email_import import bulk_email_import
 from UniFlow_.components.workspace_list import workspace_list_content
+from UniFlow_.components.admin_reports import admin_reports_content
 from UniFlow_.states.workspace_list_state import WorkspaceListState
 
 
@@ -142,6 +143,12 @@ ADMIN_NAV = [
         "folder-kanban",
         "/admin/workspaces",
         "Open the workspace of any project with a team.",
+    ),
+    NavItem(
+        "Reports",
+        "clipboard-list",
+        "/admin/reports",
+        "Projects behind schedule, overdue work, workload and staffing.",
     ),
 ]
 
@@ -372,10 +379,15 @@ def admin_workspaces() -> rx.Component:
     )
 
 
+def admin_reports() -> rx.Component:
+    return _page("/admin/reports", admin_reports_content())
+
+
 # (page function, route, browser tab title). All use AdminState.load_admin.
 ADMIN_PAGES = [
     (admin_requests, "/admin", "Account requests"),
     (admin_import, "/admin/import", "Bulk import"),
     (admin_users, "/admin/users", "Approved users"),
     (admin_workspaces, "/admin/workspaces", "Project workspaces"),
+    (admin_reports, "/admin/reports", "Reports"),
 ]
