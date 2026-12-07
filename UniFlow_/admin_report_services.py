@@ -377,8 +377,9 @@ _CSV = {
 
 
 def _safe_cell(value: str) -> str:
-    """Stop spreadsheet apps from running a cell as a formula."""
-    return "'" + value if value[:1] in ("=", "+", "-", "@") else value
+    """Stop spreadsheet apps from running a cell as a formula (OWASP CSV
+    injection list: = + - @ tab and carriage return)."""
+    return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 
 
 def export_report_csv(actor_id: int, kind: str) -> tuple[str, str]:

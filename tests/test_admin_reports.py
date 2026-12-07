@@ -26,7 +26,7 @@ def test_unknown_report_kind_is_rejected():
         export_report_csv(1, "salaries")
 
 
-@pytest.mark.parametrize("value", ["=SUM(A1)", "+1", "-2", "@x"])
+@pytest.mark.parametrize("value", ["=SUM(A1)", "+1", "-2", "@x", "\tx", "\rx"])
 def test_csv_cells_cannot_run_as_formulas(value):
     assert reports._safe_cell(value) == "'" + value
 
@@ -322,3 +322,16 @@ def test_csv_exports(world, kind, header):
     rows = list(csv.reader(io.StringIO(content)))
     assert rows[0] == header
     assert len(rows) > 1
+
+
+def test_csv_export_escapes_formula_titles(world, db):
+    """A project titled like a formula comes out of the CSV as text."""
+    title = "=1+1 " + world.titles[world.p[1]]
+    db.execute(
+        text("UPDATE public.projects SET title = :t WHERE id = :id"),
+        {"t": title, "id": world.p[1]},
+    )
+    _, content = export_report_csv(world.admin, "unstaffed")
+    projects = [row[0] for row in csv.reader(io.StringIO(content))]
+    assert "'" + title in projects
+    assert title not in projects
