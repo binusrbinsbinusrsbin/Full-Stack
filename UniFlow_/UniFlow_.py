@@ -39,6 +39,7 @@ from UniFlow_.states.set_password_state import SetPasswordState
 from UniFlow_.components.workspace import workspace_portal
 from UniFlow_.states.workspace_state import WorkspaceState
 from UniFlow_.states.workspace_list_state import WorkspaceListState
+from UniFlow_.states.admin_report_state import AdminReportState
 
 
 def _patch_connection_toaster_timeout() -> None:
@@ -151,6 +152,11 @@ for pages, on_load in (
             page_on_load = [
                 AdminState.load_admin,
                 WorkspaceListState.load_admin_workspaces,
+            ]
+        elif route == "/admin/reports":
+            page_on_load = [
+                AdminState.load_admin,
+                AdminReportState.load_reports,
             ]
         elif route == "/faculty/project/[id]":
             page_on_load = [
