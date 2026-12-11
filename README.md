@@ -1,4 +1,4 @@
-# Team project (4 people): UniFlow, an AI-assisted full-stack Python app built with Reflex and PostgreSQL. A capstone management platform for a faculty client
+# Team project (4 people): AI-assisted full-stack Python app built with Reflex and PostgreSQL. A capstone management platform for a faculty client
 
 
 
